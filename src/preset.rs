@@ -304,6 +304,15 @@ fn parse_layer(n: roxmltree::Node, groups: &[GroupCtx]) -> Option<Layer> {
 impl Scene {
     /// Build the render list for time `t_ms`.
     pub fn frame_at(&self, t_ms: f32, effects: &HashMap<String, std::sync::Arc<Effect>>) -> SceneFrame {
+        // Layer coordinates are in scene-canvas pixels. Fit the canvas into the
+        // export frame uniformly and centre it (letterbox when aspects differ).
+        let scene_w = self.width.max(1) as f32;
+        let scene_h = self.height.max(1) as f32;
+        let export_w = self.export_width.max(1) as f32;
+        let export_h = self.export_height.max(1) as f32;
+        let fit = (export_w / scene_w).min(export_h / scene_h);
+        let ox = (export_w - scene_w * fit) * 0.5;
+        let oy = (export_h - scene_h * fit) * 0.5;
         let mut layers = Vec::new();
         for l in &self.layers {
             let inside = l
@@ -360,7 +369,7 @@ impl Scene {
             }
 
             layers.push(LayerDraw {
-                rect: [cx, cy, half_w, half_h],
+                rect: [ox + cx * fit, oy + cy * fit, half_w * fit, half_h * fit],
                 opacity,
                 shape: l.shape,
                 fill: clone_fill(&l.fill),
@@ -504,7 +513,9 @@ fn eval(a: &Anim, t: f32) -> Value {
             let b = &keys[i];
             let span = (b.t - a.t).max(1e-6);
             let mut f = (t - a.t) / span;
-            if let Some(e) = a.ease {
+            // In AM XML the `e` attribute on a keyframe describes the curve of
+            // the segment arriving at that keyframe (the later key).
+            if let Some(e) = b.ease {
                 f = bezier_y(f, e);
             }
             lerp(a.v, b.v, f)
